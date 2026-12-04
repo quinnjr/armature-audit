@@ -1,8 +1,9 @@
 //! Retention policies for audit logs
 
 use crate::backend::AuditBackend;
-use chrono::{Duration, Utc};
 use std::sync::Arc;
+use std::time::Duration;
+use time::OffsetDateTime;
 use tokio::time::interval;
 
 /// Retention policy configuration
@@ -12,7 +13,7 @@ pub struct RetentionPolicy {
     pub max_age: Duration,
 
     /// How often to run cleanup
-    pub cleanup_interval: std::time::Duration,
+    pub cleanup_interval: Duration,
 }
 
 impl RetentionPolicy {
@@ -22,37 +23,37 @@ impl RetentionPolicy {
     ///
     /// ```
     /// use armature_audit::*;
-    /// use chrono::Duration;
+    /// use std::time::Duration;
     ///
     /// // Keep logs for 90 days, cleanup daily
-    /// let policy = RetentionPolicy::new(Duration::days(90));
+    /// let policy = RetentionPolicy::new(Duration::from_secs(90 * 24 * 3600));
     /// ```
     pub fn new(max_age: Duration) -> Self {
         Self {
             max_age,
-            cleanup_interval: std::time::Duration::from_secs(24 * 3600), // Daily by default
+            cleanup_interval: Duration::from_secs(24 * 3600), // Daily by default
         }
     }
 
     /// Set cleanup interval
-    pub fn cleanup_interval(mut self, interval: std::time::Duration) -> Self {
+    pub fn cleanup_interval(mut self, interval: Duration) -> Self {
         self.cleanup_interval = interval;
         self
     }
 
-    /// Keep logs for N days
-    pub fn days(days: i64) -> Self {
-        Self::new(Duration::days(days))
+    /// Keep logs for N days (saturating at `u64::MAX` seconds).
+    pub fn days(days: u64) -> Self {
+        Self::new(Duration::from_secs(days.saturating_mul(24 * 3600)))
     }
 
-    /// Keep logs for N hours
-    pub fn hours(hours: i64) -> Self {
-        Self::new(Duration::hours(hours))
+    /// Keep logs for N hours (saturating at `u64::MAX` seconds).
+    pub fn hours(hours: u64) -> Self {
+        Self::new(Duration::from_secs(hours.saturating_mul(3600)))
     }
 
-    /// Keep logs for N minutes
-    pub fn minutes(minutes: i64) -> Self {
-        Self::new(Duration::minutes(minutes))
+    /// Keep logs for N minutes (saturating at `u64::MAX` seconds).
+    pub fn minutes(minutes: u64) -> Self {
+        Self::new(Duration::from_secs(minutes.saturating_mul(60)))
     }
 }
 
@@ -105,7 +106,18 @@ impl RetentionManager {
     /// # }
     /// ```
     pub async fn cleanup(&self) -> Result<usize, crate::backend::AuditBackendError> {
-        let cutoff = Utc::now() - self.policy.max_age;
+        // A `max_age` reaching before the earliest representable instant means
+        // no event can be old enough to delete.
+        let Some(cutoff) = time::Duration::try_from(self.policy.max_age)
+            .ok()
+            .and_then(|max_age| OffsetDateTime::now_utc().checked_sub(max_age))
+        else {
+            tracing::info!(
+                "Skipping audit log cleanup: max_age {:?} predates every representable timestamp",
+                self.policy.max_age
+            );
+            return Ok(0);
+        };
         tracing::info!("Running audit log cleanup (cutoff: {})", cutoff);
 
         let deleted = self.backend.delete_before(cutoff).await?;
@@ -202,13 +214,34 @@ mod tests {
     #[test]
     fn test_retention_policy_days() {
         let policy = RetentionPolicy::days(90);
-        assert_eq!(policy.max_age.num_days(), 90);
+        assert_eq!(policy.max_age, Duration::from_secs(90 * 24 * 3600));
     }
 
     #[test]
     fn test_retention_policy_hours() {
         let policy = RetentionPolicy::hours(24);
-        assert_eq!(policy.max_age.num_hours(), 24);
+        assert_eq!(policy.max_age, Duration::from_secs(24 * 3600));
+    }
+
+    #[test]
+    fn test_retention_policy_minutes_and_saturation() {
+        assert_eq!(
+            RetentionPolicy::minutes(5).max_age,
+            Duration::from_secs(300)
+        );
+        assert_eq!(
+            RetentionPolicy::days(u64::MAX).max_age,
+            Duration::from_secs(u64::MAX)
+        );
+    }
+
+    #[tokio::test]
+    async fn test_cleanup_with_unrepresentable_max_age_deletes_nothing() {
+        let backend = Arc::new(MemoryBackend::new());
+        backend.write(&AuditEvent::new("kept")).await.unwrap();
+        let manager = RetentionManager::new(backend.clone(), RetentionPolicy::days(u64::MAX));
+        assert_eq!(manager.cleanup().await.unwrap(), 0);
+        assert_eq!(backend.get_events().await.len(), 1);
     }
 
     #[tokio::test]
@@ -228,7 +261,7 @@ mod tests {
         backend.write(&new_event).await.unwrap();
 
         // Create retention manager with very short retention
-        let policy = RetentionPolicy::new(Duration::milliseconds(5));
+        let policy = RetentionPolicy::new(Duration::from_millis(5));
         let manager = RetentionManager::new(backend_clone, policy);
 
         // Wait for retention period to pass
@@ -251,13 +284,13 @@ mod tests {
 
         // One old event, one fresh event.
         let mut old_event = AuditEvent::new("old");
-        old_event.timestamp = Utc::now() - Duration::hours(2);
+        old_event.timestamp = OffsetDateTime::now_utc() - time::Duration::hours(2);
         backend.write(&old_event).await.unwrap();
         backend.write(&AuditEvent::new("new")).await.unwrap();
         backend.flush().await.unwrap();
 
         // Keep only the last hour.
-        let policy = RetentionPolicy::new(Duration::hours(1));
+        let policy = RetentionPolicy::new(Duration::from_secs(3600));
         let manager = RetentionManager::new(backend.clone(), policy);
 
         let deleted = manager.cleanup().await.unwrap();

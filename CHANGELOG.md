@@ -11,6 +11,14 @@ Earlier changes are recorded in the workspace [`CHANGELOG.md`](../CHANGELOG.md).
 
 ### Changed
 
+- **Breaking:** replaced `chrono` with `time` 0.3 (`chrono` is unmaintained, RUSTSEC-2026-0543). Changed public API:
+  - `AuditEvent::timestamp`: `chrono::DateTime<Utc>` → `time::OffsetDateTime` (always UTC).
+  - `AuditBackend::delete_before(timestamp)`: `chrono::DateTime<Utc>` → `time::OffsetDateTime` (custom backends must update their impl signature).
+  - `RetentionPolicy::max_age` and `RetentionPolicy::new(max_age)`: `chrono::Duration` → `std::time::Duration`.
+  - `RetentionPolicy::days`/`hours`/`minutes`: `i64` → `u64` (saturating at `u64::MAX` seconds). A `max_age` that reaches before the earliest representable timestamp makes `RetentionManager::cleanup` delete nothing instead of panicking.
+  - The serde wire format of `AuditEvent` is unchanged: `timestamp` is still written byte-for-byte as chrono wrote it (RFC 3339, UTC, `Z`, 0/3/6/9 fractional digits), and records stored by earlier versions still load.
+  - Migration: replace `chrono::Utc::now()` with `time::OffsetDateTime::now_utc()` and `chrono::Duration::days(n)` with `std::time::Duration::from_secs(n * 86_400)` (or `RetentionPolicy::days(n)`).
+
 - Raised the MSRV to Rust 1.100 (`rust-version = "1.100"`); the CI MSRV job now checks on 1.100.0.
 
 ## [0.6.0] - 2026-10-29
