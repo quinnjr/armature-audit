@@ -1,8 +1,8 @@
 //! Audit event structures and types
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 /// Audit event status
@@ -41,8 +41,12 @@ pub struct AuditEvent {
     /// Unique event ID
     pub id: String,
 
-    /// Timestamp when event occurred
-    pub timestamp: DateTime<Utc>,
+    /// Timestamp when event occurred (UTC).
+    ///
+    /// Serialised as RFC 3339 in UTC with a `Z` suffix, e.g.
+    /// `"2026-01-02T03:04:05.123Z"`.
+    #[serde(with = "crate::rfc3339")]
+    pub timestamp: OffsetDateTime,
 
     /// Event type (e.g., "user.login", "resource.delete")
     pub event_type: String,
@@ -112,7 +116,7 @@ impl AuditEvent {
     pub fn new(event_type: impl Into<String>) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
-            timestamp: Utc::now(),
+            timestamp: OffsetDateTime::now_utc(),
             event_type: event_type.into(),
             user_id: None,
             ip_address: None,
@@ -243,6 +247,36 @@ impl AuditEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use time::macros::datetime;
+
+    /// JSON written by armature-audit 0.6 (chrono) for a fixed event.
+    const CHRONO_JSON: &str = r#"{"id":"evt-1","timestamp":"2026-01-02T03:04:05.120Z","event_type":"user.login","user_id":null,"ip_address":null,"user_agent":null,"resource_type":null,"resource_id":null,"action":"authenticate","status":"success","severity":"info","method":null,"path":null,"status_code":null,"metadata":{},"error":null,"request_body":null,"response_body":null,"duration_ms":null}"#;
+
+    fn fixed_event() -> AuditEvent {
+        let mut event = AuditEvent::new("user.login").action("authenticate");
+        event.id = "evt-1".to_string();
+        event.timestamp = datetime!(2026-01-02 03:04:05.12 UTC);
+        event
+    }
+
+    #[test]
+    fn test_wire_format_is_byte_identical_to_chrono() {
+        assert_eq!(serde_json::to_string(&fixed_event()).unwrap(), CHRONO_JSON);
+    }
+
+    #[test]
+    fn test_chrono_written_records_still_load() {
+        let event: AuditEvent = serde_json::from_str(CHRONO_JSON).unwrap();
+        assert_eq!(event.timestamp, datetime!(2026-01-02 03:04:05.12 UTC));
+
+        // Whole seconds (no fraction) and non-UTC offsets also load.
+        let whole = CHRONO_JSON.replace("05.120Z", "05Z");
+        let event: AuditEvent = serde_json::from_str(&whole).unwrap();
+        assert_eq!(event.timestamp, datetime!(2026-01-02 03:04:05 UTC));
+        let offset = CHRONO_JSON.replace("03:04:05.120Z", "05:04:05.120+02:00");
+        let event: AuditEvent = serde_json::from_str(&offset).unwrap();
+        assert_eq!(event.timestamp, datetime!(2026-01-02 03:04:05.12 UTC));
+    }
 
     #[test]
     fn test_audit_event_creation() {

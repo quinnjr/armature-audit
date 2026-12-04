@@ -66,7 +66,10 @@ async fn test_masking_json() {
 #[tokio::test]
 async fn test_retention_policy() {
     let policy = RetentionPolicy::days(90);
-    assert_eq!(policy.max_age.num_days(), 90);
+    assert_eq!(
+        policy.max_age,
+        std::time::Duration::from_secs(90 * 24 * 3600)
+    );
 }
 
 #[tokio::test]
@@ -75,7 +78,7 @@ async fn test_retention_manager_cleanup() {
     let old_event = AuditEvent::new("old");
     backend.write(&old_event).await.unwrap();
 
-    let policy = RetentionPolicy::new(chrono::Duration::milliseconds(5));
+    let policy = RetentionPolicy::new(std::time::Duration::from_millis(5));
     let manager = RetentionManager::new(backend.clone(), policy);
 
     tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;

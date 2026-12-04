@@ -26,7 +26,7 @@ pub trait AuditBackend: Send + Sync {
     /// Delete old events (for retention)
     async fn delete_before(
         &self,
-        _timestamp: chrono::DateTime<chrono::Utc>,
+        _timestamp: time::OffsetDateTime,
     ) -> Result<usize, AuditBackendError> {
         Err(AuditBackendError::NotSupported)
     }
@@ -213,7 +213,7 @@ impl AuditBackend for FileBackend {
 
     async fn delete_before(
         &self,
-        timestamp: chrono::DateTime<chrono::Utc>,
+        timestamp: time::OffsetDateTime,
     ) -> Result<usize, AuditBackendError> {
         // Take the append handle so the file can be rewritten safely; the next
         // write reopens it at the new end-of-file.
@@ -314,7 +314,7 @@ impl AuditBackend for MemoryBackend {
 
     async fn delete_before(
         &self,
-        timestamp: chrono::DateTime<chrono::Utc>,
+        timestamp: time::OffsetDateTime,
     ) -> Result<usize, AuditBackendError> {
         let mut events = self.events.lock().await;
         let original_len = events.len();
@@ -449,7 +449,7 @@ mod tests {
 
         // An event older than the cutoff.
         let mut old_event = AuditEvent::new("old.event");
-        old_event.timestamp = chrono::Utc::now() - chrono::Duration::hours(2);
+        old_event.timestamp = time::OffsetDateTime::now_utc() - time::Duration::hours(2);
         backend.write(&old_event).await.unwrap();
 
         // A fresh event newer than the cutoff.
@@ -457,7 +457,7 @@ mod tests {
         backend.write(&new_event).await.unwrap();
         backend.flush().await.unwrap();
 
-        let cutoff = chrono::Utc::now() - chrono::Duration::hours(1);
+        let cutoff = time::OffsetDateTime::now_utc() - time::Duration::hours(1);
         let deleted = backend.delete_before(cutoff).await.unwrap();
         assert_eq!(deleted, 1, "exactly the old event should be deleted");
 
@@ -543,7 +543,7 @@ mod tests {
 
         tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
 
-        let cutoff = chrono::Utc::now();
+        let cutoff = time::OffsetDateTime::now_utc();
 
         tokio::time::sleep(tokio::time::Duration::from_millis(10)).await;
 

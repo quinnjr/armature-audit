@@ -43,6 +43,7 @@ pub mod logger;
 pub mod masking;
 pub mod middleware;
 pub mod retention;
+mod rfc3339;
 
 pub use backend::*;
 pub use event::*;
