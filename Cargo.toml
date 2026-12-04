@@ -1,8 +1,8 @@
 [package]
 name = "armature-audit"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
-rust-version = "1.94.1"
+rust-version = "1.100"
 authors = ["Joseph Quinn <quinn.josephr@proton.me>"]
 license = "Apache-2.0"
 repository = "https://github.com/quinnjr/armature-audit"
@@ -12,15 +12,15 @@ keywords = ["audit", "logging", "compliance", "security"]
 categories = ["web-programming", "development-tools::debugging"]
 
 [dependencies]
-armature-core = { version = "0.12" }
+armature-core = { version = "0.14" }
 # Read the VERIFIED principal (UserContext) that JwtAuthMiddleware attaches to
 # request extensions, so the audit trail never trusts an unverified token.
-armature-auth = { version = "0.6" }
+armature-auth = { version = "0.7" }
 tokio = { version = "1.53", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "fs", "io-util"] }
 async-trait = "0.1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-chrono = { version = "0.4", features = ["serde"] }
+time = { version = "0.3.47", features = ["parsing"] }
 uuid = { version = "1.26", features = ["v4", "serde"] }
 regex = "1.13"
 base64 = "0.23"
@@ -32,4 +32,5 @@ thiserror = "2.0"
 cargo-husky = { version = "1.5", default-features = false, features = ["user-hooks"] }
 tokio-test = "0.4"
 tempfile = "3.27"
+time = { version = "0.3.47", features = ["macros"] }
 
