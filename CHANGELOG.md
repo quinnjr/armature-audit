@@ -9,8 +9,11 @@ Earlier changes are recorded in the workspace [`CHANGELOG.md`](../CHANGELOG.md).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-04
+
 ### Changed
 
+- Requires `armature-auth` 0.7, `armature-core` 0.14.
 - **Breaking:** replaced `chrono` with `time` 0.3 (`chrono` is unmaintained, RUSTSEC-2026-0543). Changed public API:
   - `AuditEvent::timestamp`: `chrono::DateTime<Utc>` → `time::OffsetDateTime` (always UTC).
   - `AuditBackend::delete_before(timestamp)`: `chrono::DateTime<Utc>` → `time::OffsetDateTime` (custom backends must update their impl signature).
